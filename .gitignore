@@ -1,0 +1,7 @@
+# QuestaSim / ModelSim artifacts
+sim/work/
+sim/transcript
+sim/*.wlf
+sim/*.vstf
+sim/modelsim.ini
+*.log
