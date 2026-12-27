@@ -1,65 +1,52 @@
-# Clean and recreate work library
+# Clean up any active simulation and previous compiled library
+if {[batch_mode] == 0} {
+    catch {quit -sim}
+    catch {delete wave *}
+}
 if {[file exists work]} {
     vdel -lib work -all
 }
 vlib work
-vmap work work
 
-# 1. Compile Package FIRST
-vlog -sv +incdir+../rtl ../rtl/riscv_pkg.sv
+# Compile package first, followed by RTL modules and top-level testbench
+vlog -sv ../rtl/riscv_pkg.sv
+vlog -sv ../rtl/pc.sv
+vlog -sv ../rtl/imem.sv
+vlog -sv ../rtl/control_unit.sv
+vlog -sv ../rtl/reg_file.sv
+vlog -sv ../rtl/imm_gen.sv
+vlog -sv ../rtl/alu.sv
+vlog -sv ../rtl/dmem.sv
+vlog -sv ../rtl/cpu_top.sv
+vlog -sv ../tb/tb_top.sv
 
-# 2. Compile RTL Modules
-vlog -sv +incdir+../rtl \
-    ../rtl/pc.sv \
-    ../rtl/imem.sv \
-    ../rtl/reg_file.sv \
-    ../rtl/imm_gen.sv \
-    ../rtl/alu.sv \
-    ../rtl/dmem.sv \
-    ../rtl/cpu_top.sv
+# Launch simulation with full signal visibility (+acc) for waveform inspection
+vsim -voptargs="+acc" work.tb_top
 
-# 3. Compile Testbenches separately (avoids timescale warning vlog-13543)
-vlog -sv +incdir+../rtl ../tb/tb_top.sv
-vlog -sv +incdir+../rtl ../tb/tb_datapath.sv
+# Configure waveform groups (GUI mode only)
+if {[batch_mode] == 0} {
+    add wave -divider "1. Clock, Reset & Fetch"
+    add wave /tb_top/clk /tb_top/rst_n
+    add wave -radix hex /tb_top/debug_pc /tb_top/dut/instr
 
-# 4. Load Day 2 Datapath Testbench with full visibility (+acc)
-vsim -voptargs="+acc" work.tb_datapath
+    add wave -divider "2. Control Unit"
+    add wave -radix symbolic /tb_top/dut/u_control_unit/opcode
+    add wave -radix symbolic /tb_top/dut/u_control_unit/alu_op
+    add wave -radix symbolic /tb_top/dut/u_control_unit/result_src
+    add wave /tb_top/dut/pc_src /tb_top/dut/alu_src_b /tb_top/dut/mem_write /tb_top/dut/reg_write /tb_top/dut/alu_zero
 
-# Add waves grouped by module
-add wave -divider "Test Progress & Clock"
-add wave -radix unsigned /tb_datapath/test_id
-add wave -radix binary   /tb_datapath/clk
-add wave -radix binary   /tb_datapath/rst_n
+    add wave -divider "3. Datapath & ALU"
+    add wave -radix decimal /tb_top/dut/rs1_data /tb_top/dut/rs2_data /tb_top/dut/imm_out /tb_top/dut/alu_b /tb_top/dut/alu_result
 
-add wave -divider "1. PC & Instruction Memory"
-add wave -radix unsigned /tb_datapath/pc_curr
-add wave -radix hex      /tb_datapath/imem_instr
+    add wave -divider "4. Memory & Write-Back"
+    add wave -radix decimal /tb_top/dut/dmem_rd /tb_top/dut/result
+    add wave -radix decimal /tb_top/dut/u_dmem/mem[4]
+    add wave -radix decimal /tb_top/dut/u_reg_file/rd_addr
+    add wave -radix decimal /tb_top/dut/u_reg_file/regs
+}
 
-add wave -divider "2. Register File"
-add wave -radix binary   /tb_datapath/rf_we
-add wave -radix unsigned /tb_datapath/rs1_addr
-add wave -radix unsigned /tb_datapath/rs2_addr
-add wave -radix unsigned /tb_datapath/rd_addr
-add wave -radix hex      /tb_datapath/rd_data
-add wave -radix hex      /tb_datapath/rs1_data
-add wave -radix hex      /tb_datapath/rs2_data
-
-add wave -divider "3. ALU"
-add wave -radix symbolic /tb_datapath/alu_op
-add wave -radix decimal  /tb_datapath/alu_a
-add wave -radix decimal  /tb_datapath/alu_b
-add wave -radix decimal  /tb_datapath/alu_result
-add wave -radix binary   /tb_datapath/alu_zero
-
-add wave -divider "4. Immediate Generator"
-add wave -radix hex      /tb_datapath/imm_instr
-add wave -radix decimal  /tb_datapath/imm_out
-
-add wave -divider "5. Data Memory"
-add wave -radix binary   /tb_datapath/dmem_we
-add wave -radix unsigned /tb_datapath/dmem_addr
-add wave -radix hex      /tb_datapath/dmem_wd
-add wave -radix hex      /tb_datapath/dmem_rd
-
+# Run until $stop and fit waveform window
 run -all
-wave zoom full
+if {[batch_mode] == 0} {
+    wave zoom full
+}
