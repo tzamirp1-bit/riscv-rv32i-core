@@ -107,7 +107,7 @@ module control_unit (
                 unique case (funct3)
                     3'b000: begin
                         // Tricky case: ADD, SUB, and ADDI all share funct3 == 3'b000.
-                        // In ADDI, bit 30 (funct7_5) is actually part of the negative immediate (imm[10]),
+                        // In ADDI, bit 30 (funct7_5) is part of the negative immediate (imm[10]),
                         // so select ALU_SUB only when both op_5 == 1 (R-Type) and funct7_5 == 1.
                         if ({op_5, funct7_5} == 2'b11)
                             alu_op = ALU_SUB;

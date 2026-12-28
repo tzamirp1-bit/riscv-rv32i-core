@@ -1,4 +1,13 @@
 # Clean up any active simulation and previous compiled library
+# Run Python ISA Golden Model to generate sim/golden_trace.txt from sw/program.hex
+if {[catch {exec python ../scripts/golden_model.py} py_msg]} {
+    if {[catch {exec py ../scripts/golden_model.py} py_msg]} {
+        puts "ERROR: Python Golden Model failed: $py_msg"
+        return
+    }
+}
+puts $py_msg
+
 if {[batch_mode] == 0} {
     catch {quit -sim}
     catch {delete wave *}

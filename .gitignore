@@ -5,3 +5,7 @@ sim/*.wlf
 sim/*.vstf
 sim/modelsim.ini
 *.log
+# QuestaSim & Golden Model outputs
+sim/
+transcript
+*.wlf
