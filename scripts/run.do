@@ -32,24 +32,32 @@ vlog -sv ../tb/tb_top.sv
 # Launch simulation with full signal visibility (+acc) for waveform inspection
 vsim -voptargs="+acc" work.tb_top
 
-# Configure waveform groups (GUI mode only)
+# Configure waveform groups organized by 5-Stage Pipeline (GUI mode only)
 if {[batch_mode] == 0} {
-    add wave -divider "1. Clock, Reset & Fetch"
+    add wave -divider "1. Clock, Reset & IF Stage"
     add wave /tb_top/clk /tb_top/rst_n
-    add wave -radix hex /tb_top/debug_pc /tb_top/dut/instr
+    add wave -radix hex /tb_top/dut/pc_if /tb_top/dut/instr_if /tb_top/dut/pc_target_ex
+    add wave /tb_top/dut/pc_src_ex
 
-    add wave -divider "2. Control Unit"
-    add wave -radix symbolic /tb_top/dut/u_control_unit/opcode
-    add wave -radix symbolic /tb_top/dut/u_control_unit/alu_op
-    add wave -radix symbolic /tb_top/dut/u_control_unit/result_src
-    add wave /tb_top/dut/pc_src /tb_top/dut/alu_src_b /tb_top/dut/mem_write /tb_top/dut/reg_write /tb_top/dut/alu_zero
+    add wave -divider "2. ID Stage & Control (IF/ID)"
+    add wave -radix hex /tb_top/dut/if_id
+    add wave -radix symbolic /tb_top/dut/u_control_unit/opcode /tb_top/dut/u_control_unit/alu_op /tb_top/dut/u_control_unit/result_src
+    add wave -radix decimal /tb_top/dut/rs1_data_id /tb_top/dut/rs2_data_id /tb_top/dut/imm_id
 
-    add wave -divider "3. Datapath & ALU"
-    add wave -radix decimal /tb_top/dut/rs1_data /tb_top/dut/rs2_data /tb_top/dut/imm_out /tb_top/dut/alu_b /tb_top/dut/alu_result
+    add wave -divider "3. EX Stage (ID/EX)"
+    add wave -radix symbolic /tb_top/dut/id_ex
+    add wave -radix decimal /tb_top/dut/alu_b_ex /tb_top/dut/alu_result_ex
+    add wave /tb_top/dut/alu_zero_ex
 
-    add wave -divider "4. Memory & Write-Back"
-    add wave -radix decimal /tb_top/dut/dmem_rd /tb_top/dut/result
+    add wave -divider "4. MEM Stage (EX/MEM)"
+    add wave -radix symbolic /tb_top/dut/ex_mem
+    add wave -radix decimal /tb_top/dut/read_data_mem
     add wave -radix decimal /tb_top/dut/u_dmem/mem[4]
+
+    add wave -divider "5. WB Stage & Registers (MEM/WB)"
+    add wave -radix symbolic /tb_top/dut/mem_wb
+    add wave -radix hex /tb_top/debug_pc
+    add wave -radix decimal /tb_top/dut/result_wb
     add wave -radix decimal /tb_top/dut/u_reg_file/rd_addr
     add wave -radix decimal /tb_top/dut/u_reg_file/regs
 }

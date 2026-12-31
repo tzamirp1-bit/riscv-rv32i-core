@@ -2,13 +2,13 @@ import riscv_pkg::*;
 
 module control_unit (
     input  logic [XLEN-1:0] instr,
-    input  logic            zero,
-    output logic            pc_src,
     output result_src_e     result_src,
     output logic            mem_write,
     output alu_op_e         alu_op,
     output logic            alu_src_b,
-    output logic            reg_write
+    output logic            reg_write,
+    output logic            branch,
+    output logic            jump
 );
 
     // Extract instruction sub-fields
@@ -23,11 +23,8 @@ module control_unit (
     assign funct7_5 = instr[30];
     assign op_5     = instr[5];
 
-    // Internal signals between Main Decoder, ALU Decoder, and Branch/Jump logic
+    // Internal signal between Main Decoder and ALU Decoder
     logic [1:0] alu_op_mode;
-    logic       branch;
-    logic       jump;
-    logic       branch_taken;
 
     // =========================================================================
     // 1. Main Decoder: Decodes opcode only to determine datapath routing
@@ -123,13 +120,5 @@ module control_unit (
             default: alu_op = ALU_ADD;
         endcase
     end
-
-    // =========================================================================
-    // 3. Branch & Jump Logic: Selects between PC+4 and branch/jump target
-    // =========================================================================
-    // For BEQ, funct3[0] == 0 -> branch when zero == 1 (equal).
-    // For BNE, funct3[0] == 1 -> branch when zero == 0 (not equal).
-    assign branch_taken = branch & (funct3[0] ? ~zero : zero);
-    assign pc_src       = jump | branch_taken;
 
 endmodule
