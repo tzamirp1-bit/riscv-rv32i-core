@@ -84,7 +84,7 @@ module tb_top;
     // =========================================================================
     initial begin
         $display("=================================================================");
-        $display("=== Day 5 Pipelined Verification (5-Stage RV32I + Scoreboard) ===");
+        $display("=== Day 6 Pipelined Verification (5-Stage RV32I + Scoreboard) ===");
         $display("=================================================================");
 
         checked_count = 0;
