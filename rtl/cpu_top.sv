@@ -15,6 +15,16 @@ module cpu_top
     mem_wb_reg_t mem_wb;
 
     // =========================================================================
+    // Hazard Control Signals
+    // =========================================================================
+    logic [1:0] forward_a_ex;
+    logic [1:0] forward_b_ex;
+    logic       stall_if;
+    logic       stall_id;
+    logic       flush_id;
+    logic       flush_ex;
+
+    // =========================================================================
     // Stage 1: Instruction Fetch (IF)
     // =========================================================================
     logic [XLEN-1:0] pc_if;
@@ -32,6 +42,7 @@ module cpu_top
     pc u_pc (
         .clk     (clk),
         .rst_n   (rst_n),
+        .en      (~stall_if),
         .pc_next (pc_next_if),
         .pc      (pc_if)
     );
@@ -41,11 +52,14 @@ module cpu_top
         .instr (instr_if)
     );
 
-    // IF/ID Pipeline Register
+    // IF/ID Pipeline Register (flush takes priority over stall)
     always_ff @(posedge clk or negedge rst_n) begin
-        if (!rst_n) begin
-            if_id <= '0;
-        end else begin
+        if (!rst_n || flush_id) begin
+            if_id.instr    <= 32'h0000_0013; // NOP: addi x0, x0, 0
+            if_id.pc       <= '0;
+            if_id.pc_plus4 <= '0;
+            if_id.valid    <= 1'b0;
+        end else if (!stall_id) begin
             if_id.instr    <= instr_if;
             if_id.pc       <= pc_if;
             if_id.pc_plus4 <= pc_plus4_if;
@@ -70,7 +84,7 @@ module cpu_top
     assign rs2_id = if_id.instr[24:20];
     assign rd_id  = if_id.instr[11:7];
 
-    // Compatible with the minimal-update control_unit interface
+    // Compatible with the locked control_unit interface
     control_unit u_control_unit (
         .instr      (if_id.instr),
         .result_src (result_src_id),
@@ -105,10 +119,12 @@ module cpu_top
         .imm_out (imm_id)
     );
 
-    // ID/EX Pipeline Register
+    // ID/EX Pipeline Register (flush injects a NOP bubble on stall or branch/jump)
     always_ff @(posedge clk or negedge rst_n) begin
-        if (!rst_n) begin
-            id_ex <= '0;
+        if (!rst_n || flush_ex) begin
+            id_ex            <= '0;
+            id_ex.result_src <= RESULT_ALU;
+            id_ex.alu_op     <= ALU_ADD;
         end else begin
             id_ex.reg_write  <= reg_write_id;
             id_ex.result_src <= result_src_id;
@@ -133,15 +149,38 @@ module cpu_top
     // =========================================================================
     // Stage 3: Execute (EX)
     // =========================================================================
+    logic [XLEN-1:0] forward_val_mem;
+    logic [XLEN-1:0] alu_a_ex;
+    logic [XLEN-1:0] rs2_fwd_ex;
     logic [XLEN-1:0] alu_b_ex;
     logic [XLEN-1:0] alu_result_ex;
     logic            alu_zero_ex;
     logic            branch_cond_ex;
 
-    assign alu_b_ex = id_ex.alu_src_b ? id_ex.imm : id_ex.rs2_data;
+    // Forwarding mux for ALU operand A
+    always_comb begin
+        unique case (forward_a_ex)
+            2'b00:   alu_a_ex = id_ex.rs1_data;
+            2'b01:   alu_a_ex = result_wb;
+            2'b10:   alu_a_ex = forward_val_mem;
+            default: alu_a_ex = id_ex.rs1_data;
+        endcase
+    end
+
+    // Forwarding mux for source B (feeds both ALU operand B and SW store data)
+    always_comb begin
+        unique case (forward_b_ex)
+            2'b00:   rs2_fwd_ex = id_ex.rs2_data;
+            2'b01:   rs2_fwd_ex = result_wb;
+            2'b10:   rs2_fwd_ex = forward_val_mem;
+            default: rs2_fwd_ex = id_ex.rs2_data;
+        endcase
+    end
+
+    assign alu_b_ex = id_ex.alu_src_b ? id_ex.imm : rs2_fwd_ex;
 
     alu u_alu (
-        .a      (id_ex.rs1_data),
+        .a      (alu_a_ex),
         .b      (alu_b_ex),
         .alu_op (id_ex.alu_op),
         .result (alu_result_ex),
@@ -161,7 +200,7 @@ module cpu_top
             ex_mem.result_src <= id_ex.result_src;
             ex_mem.mem_write  <= id_ex.mem_write;
             ex_mem.alu_result <= alu_result_ex;
-            ex_mem.write_data <= id_ex.rs2_data;
+            ex_mem.write_data <= rs2_fwd_ex;
             ex_mem.imm        <= id_ex.imm;
             ex_mem.rd         <= id_ex.rd;
             ex_mem.pc         <= id_ex.pc;
@@ -174,6 +213,16 @@ module cpu_top
     // Stage 4: Memory Access (MEM)
     // =========================================================================
     logic [XLEN-1:0] read_data_mem;
+
+    // Select valid EX/MEM forwarding value across ALU, JAL (PC+4), and LUI (imm)
+    always_comb begin
+        unique case (ex_mem.result_src)
+            RESULT_ALU: forward_val_mem = ex_mem.alu_result;
+            RESULT_PC4: forward_val_mem = ex_mem.pc_plus4;
+            RESULT_IMM: forward_val_mem = ex_mem.imm;
+            default:    forward_val_mem = ex_mem.alu_result;
+        endcase
+    end
 
     dmem u_dmem (
         .clk  (clk),
@@ -212,6 +261,29 @@ module cpu_top
             default:    result_wb = mem_wb.alu_result;
         endcase
     end
+
+    // =========================================================================
+    // Hazard Unit Instantiation
+    // =========================================================================
+    hazard_unit u_hazard_unit (
+        .rs1_id        (rs1_id),
+        .rs2_id        (rs2_id),
+        .rs1_ex        (id_ex.rs1),
+        .rs2_ex        (id_ex.rs2),
+        .rd_ex         (id_ex.rd),
+        .result_src_ex (id_ex.result_src),
+        .pc_src_ex     (pc_src_ex),
+        .rd_mem        (ex_mem.rd),
+        .reg_write_mem (ex_mem.reg_write),
+        .rd_wb         (mem_wb.rd),
+        .reg_write_wb  (mem_wb.reg_write),
+        .forward_a_ex  (forward_a_ex),
+        .forward_b_ex  (forward_b_ex),
+        .stall_if      (stall_if),
+        .stall_id      (stall_id),
+        .flush_id      (flush_id),
+        .flush_ex      (flush_ex)
+    );
 
     // Expose retiring instruction PC for Scoreboard verification
     assign debug_pc = mem_wb.pc;
